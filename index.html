@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>School Hifdz Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f3f7f5; color: #1f2937; padding: 16px; }
+    .container { max-width: 600px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 14px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    h1 { font-size: 1.5rem; margin: 0 0 6px; color: #065f46; }
+    h2 { font-size: 1.15rem; margin: 0 0 12px; }
+    p.sub { color: #6b7280; margin: 0 0 16px; font-size: 0.95rem; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem; }
+    input, select, textarea {
+      width: 100%; padding: 12px; border: 1.5px solid #d1d5db; border-radius: 10px;
+      font-size: 1rem; margin-bottom: 14px; background: #fff;
+    }
+    button {
+      width: 100%; padding: 14px; border: none; border-radius: 10px;
+      font-size: 1rem; font-weight: 600; cursor: pointer; background: #059669; color: #fff;
+    }
+    button.secondary { background: #e5e7eb; color: #1f2937; width: auto; padding: 8px 14px; font-size: 0.9rem; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 99px; font-size: 0.85rem; font-weight: 600; }
+    .achieved { background: #d1fae5; color: #065f46; }
+    .in_progress { background: #fef3c7; color: #92400e; }
+    .needs_review { background: #fee2e2; color: #991b1b; }
+    .pending { background: #e5e7eb; color: #374151; }
+    .item { border-top: 1px solid #e5e7eb; padding: 12px 0; }
+    .item:first-child { border-top: none; padding-top: 0; }
+    .hidden { display: none; }
+    .msg { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 0.9rem; background: #ecfdf5; color: #065f46; }
+    .err { background: #fef2f2; color: #991b1b; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- LOGIN VIEW -->
+  <div id="loginView" class="card">
+    <h1>School Hifdz Tracker</h1>
+    <p class="sub">Sign in with the email and password provided by your school.</p>
+    <div id="authMsg" class="msg hidden"></div>
+    <label>Email</label>
+    <input id="email" type="email" placeholder="name@school.com" />
+    <label>Password</label>
+    <input id="password" type="password" placeholder="Enter your password" />
+    <button onclick="signIn()">Sign In</button>
+  </div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="appView" class="hidden">
+    <div class="header">
+      <div>
+        <h1 id="welcomeName">Assalamu'alaikum</h1>
+        <p class="sub" id="roleLabel" style="margin:0;"></p>
+      </div>
+      <button class="secondary" onclick="signOut()">Sign Out</button>
+    </div>
+
+    <div id="statusMsg" class="msg hidden"></div>
+
+    <!-- STUDENT: Add Weekly Target -->
+    <div id="studentForm" class="card hidden">
+      <h2>Add This Week's Hifdz Target</h2>
+      <label>Surah / Juz & Ayah Range</label>
+      <input id="targetText" placeholder="Example: Surah Al-Mulk (1–15)" />
+      <label>Notes (Optional)</label>
+      <textarea id="targetNotes" rows="2" placeholder="Any notes for your teacher..."></textarea>
+      <button onclick="addTarget()">Save My Target</button>
+    </div>
+
+    <!-- RECORDS LIST (Shared, automatically filtered by role) -->
+    <div class="card">
+      <h2 id="listTitle">Weekly Progress</h2>
+      <div id="recordsList"><p class="sub">Loading records...</p></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // REPLACE THESE TWO LINES WITH YOUR SUPABASE PROJECT VALUES
+  const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+  const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  let currentUser = null;
+  let currentProfile = null;
+
+  function showMsg(id, text, isErr = false) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = 'msg' + (isErr ? ' err' : '');
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 4000);
+  }
+
+  async function signIn() {
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const { data, error } = await db.auth.signInWithPassword({ email, password });
+    if (error) return showMsg('authMsg', error.message, true);
+    loadApp(data.user);
+  }
+
+  async function signOut() {
+    await db.auth.signOut();
+    location.reload();
+  }
+
+  async function loadApp(user) {
+    currentUser = user;
+    const { data: profile, error } = await db.from('profiles').select('*').eq('id', user.id).single();
+    if (error || !profile) {
+      return showMsg('authMsg', 'Account profile not set up yet. Please ask the school admin.', true);
+    }
+    currentProfile = profile;
+    document.getElementById('loginView').classList.add('hidden');
+    document.getElementById('appView').classList.remove('hidden');
+    document.getElementById('welcomeName').textContent = profile.full_name;
+    document.getElementById('roleLabel').textContent = 'Role: ' + profile.role.toUpperCase();
+
+    if (profile.role === 'student') {
+      document.getElementById('studentForm').classList.remove('hidden');
+      document.getElementById('listTitle').textContent = 'My Hifdz Targets & Weekly Audits';
+    } else if (profile.role === 'parent') {
+      document.getElementById('listTitle').textContent = "Your Child's Weekly Progress";
+    } else if (profile.role === 'teacher') {
+      document.getElementById('listTitle').textContent = 'Assigned Students — Weekly Audit';
+    }
+
+    loadRecords();
+  }
+
+  async function addTarget() {
+    const surah_or_juz = document.getElementById('targetText').value.trim();
+    const target_notes = document.getElementById('targetNotes').value.trim();
+    if (!surah_or_juz) return showMsg('statusMsg', 'Please enter a Surah or Juz target.', true);
+
+    const { error } = await db.from('hifdz_targets').insert({
+      student_id: currentUser.id, surah_or_juz, target_notes
+    });
+    if (error) return showMsg('statusMsg', error.message, true);
+    document.getElementById('targetText').value = '';
+    document.getElementById('targetNotes').value = '';
+    showMsg('statusMsg', 'Target saved! Your teacher will review it this week.');
+    loadRecords();
+  }
+
+  async function saveAudit(targetId, studentId) {
+    const status = document.getElementById('status-' + targetId).value;
+    const teacher_note = document.getElementById('note-' + targetId).value.trim();
+
+    const { error } = await db.from('weekly_audits').insert({
+      target_id: targetId, student_id: studentId, teacher_id: currentUser.id, status, teacher_note
+    });
+    if (error) return showMsg('statusMsg', error.message, true);
+    showMsg('statusMsg', 'Weekly audit updated!');
+    loadRecords();
+  }
+
+  async function loadRecords() {
+    const { data: targets, error } = await db
+      .from('hifdz_targets')
+      .select('*, profiles:student_id(full_name), weekly_audits(status, teacher_note, audited_at)')
+      .order('created_at', { ascending: false });
+
+    const container = document.getElementById('recordsList');
+    if (error) return container.innerHTML = `<p class="sub">${error.message}</p>`;
+    if (!targets || targets.length === 0) {
+      return container.innerHTML = '<p class="sub">No Hifdz targets recorded yet.</p>';
+    }
+
+    container.innerHTML = targets.map(t => {
+      const latest = (t.weekly_audits || []).sort((a, b) => new Date(b.audited_at) - new Date(a.audited_at))[0];
+      const badgeClass = latest ? latest.status : 'pending';
+      const badgeText = latest ? latest.status.replace('_', ' ').toUpperCase() : 'WAITING FOR AUDIT';
+
+      let teacherControls = '';
+      if (currentProfile.role === 'teacher') {
+        teacherControls = `
+          <div style="margin-top:10px; background:#f9fafb; padding:12px; border-radius:10px;">
+            <label>Update Audit Status</label>
+            <select id="status-${t.id}">
+              <option value="achieved">Achieved (Passed)</option>
+              <option value="in_progress">In Progress</option>
+              <option value="needs_review">Needs Review</option>
+            </select>
+            <input id="note-${t.id}" placeholder="Short feedback for student & parent..." />
+            <button onclick="saveAudit('${t.id}', '${t.student_id}')">Save Audit</button>
+          </div>`;
+      }
+
+      return `
+        <div class="item">
+          <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+            <strong>${t.surah_or_juz}</strong>
+            <span class="badge ${badgeClass}">${badgeText}</span>
+          </div>
+          <p class="sub" style="margin:4px 0;">
+            ${currentProfile.role !== 'student' ? '<strong>Student:</strong> ' + (t.profiles?.full_name || 'Student') + ' • ' : ''}
+            Week of ${t.week_start}
+          </p>
+          ${t.target_notes ? `<p style="margin:4px 0; font-size:0.95rem;">Target Note: ${t.target_notes}</p>` : ''}
+          ${latest?.teacher_note ? `<p style="margin:6px 0 0; font-size:0.95rem; color:#065f46;"><strong>Teacher Feedback:</strong> ${latest.teacher_note}</p>` : ''}
+          ${teacherControls}
+        </div>`;
+    }).join('');
+  }
+
+  // Keep users logged in on page refresh
+  db.auth.getSession().then(({ data }) => { if (data.session) loadApp(data.session.user); });
+</script>
+</body>
+</html>
